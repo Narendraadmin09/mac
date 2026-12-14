@@ -1,0 +1,46 @@
+name: Free macOS VPS via Tailscale
+
+on:
+  workflow_dispatch: # Allows you to start the VPS manually from the Actions tab
+
+jobs:
+  macos-vps:
+    runs-on: macos-latest
+    timeout-minutes: 360 # Max session time (6 hours)
+
+    steps:
+      - name: Enable SSH & Set Root Password
+        run: |
+          # Enable Remote Login (SSH)
+          sudo systemsetup -setremotelogin on
+          
+          # Enable the root user and set the password from GitHub Secrets
+          sudo dscl . -passwd /Users/root "${{ secrets.ROOT_PASSWORD }}"
+          sudo dscl . -create /Users/root UserShell /bin/zsh
+          
+          # Ensure root SSH login is permitted in sshd_config
+          echo "PermitRootLogin yes" | sudo tee -a /etc/ssh/sshd_config
+          echo "PasswordAuthentication yes" | sudo tee -a /etc/ssh/sshd_config
+          
+          # Restart the SSH service to apply changes
+          sudo launchctl unload /System/Library/LaunchDaemons/ssh.plist
+          sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }} # Optional if using authkey
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          tags: tag:ci # Optional: remove if your auth key doesn't use tags
+
+      - name: Display Connection Details & Keep Alive
+        run: |
+          TS_IP=$(tailscale ip -4)
+          echo "=========================================="
+          echo "macOS VPS is Ready!"
+          echo "Tailscale IP: $TS_IP"
+          echo "Connect using: ssh root@$TS_IP"
+          echo "=========================================="
+          
+          # Keep the runner alive for ~5.8 hours (just under the 6-hour limit)
+          sleep 21000
